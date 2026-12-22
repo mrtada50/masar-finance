@@ -9,12 +9,21 @@ plugins {
 android {
     namespace = "com.masar.finance"
     compileSdk = 35
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("masar.p12")
+            storePassword = "f96838fc8d111c99283fb756a8f7557a"
+            keyAlias = "masar"
+            keyPassword = "f96838fc8d111c99283fb756a8f7557a"
+            storeType = "pkcs12"
+        }
+    }
     defaultConfig {
         applicationId = "com.masar.finance"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
