@@ -5,7 +5,20 @@ package com.masar.finance.ui
 import android.app.DatePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -53,7 +66,7 @@ fun MasarScreen(vm: MoneyViewModel = viewModel()) {
             }
         },
         floatingActionButton = {
-            if (tab < 2) FloatingActionButton({ editing = blank() }) { Text("+") }
+            if (tab == 1) FloatingActionButton({ editing = blank() }) { Text("+") }
         }
     ) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp)) {
@@ -62,43 +75,117 @@ fun MasarScreen(vm: MoneyViewModel = viewModel()) {
                 Text("${month.monthValue}/${month.year}", Modifier.weight(1f))
                 TextButton({ month = month.plusMonths(1) }) { Text("التالي") }
             }
-            when (tab) {
-                0 -> Home(s, monthTxs) { editing = it }
+            Crossfade(tab, label = "tab") { current -> Column { when (current) {
+                0 -> Home(s, monthTxs, { editing = blank().copy(type = it) }) { editing = it }
                 1 -> Transactions(monthTxs) { editing = it }
                 2 -> Budgets(vm, s, monthTxs)
                 3 -> Reports(s, monthTxs, month)
                 else -> Settings(vm, s)
-            }
+            } } }
         }
     }
     editing?.let { tx -> Editor(vm, s, tx) { editing = null } }
 }
 
+private val panel = Color(0xFF0F4C46)
+private val saffron = Color(0xFFF2B65A)
+private val green = Color(0xFF2E9E6B)
+private val red = Color(0xFFD1584C)
+
+private fun icon(category: String) = when {
+    "الطفل" in category -> "🍼"
+    "البيت" in category -> "🏡"
+    "الزوجة" in category -> "💝"
+    "الأكل" in category -> "🍽️"
+    "السيارة" in category -> "🔧"
+    "المواصلات" in category -> "🚕"
+    "الفواتير" in category -> "🧾"
+    "الطبية" in category -> "💊"
+    "الطوارئ" in category -> "🚨"
+    "الراتب" in category || "الدخل" in category || "دخل" in category -> "💵"
+    "ادخار" in category || "صندوق" in category -> "🏦"
+    else -> "🪙"
+}
+
 @Composable
-private fun Info(title: String, value: String) = Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-    Row(Modifier.padding(16.dp)) {
+private fun Info(title: String, value: String) = Card(
+    Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(16.dp)
+) {
+    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.titleMedium)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun TxRow(tx: Tx, open: (Tx) -> Unit) = ListItem(
-    headlineContent = { Text(tx.description.ifBlank { tx.category }) },
-    supportingContent = { Text("${types[tx.type]} • ${tx.category} • ${day(tx.date).format(dateFormat)}") },
-    trailingContent = { Text(format(tx.amount)) },
-    modifier = Modifier.clickable { open(tx) }
-)
+private fun TxRow(tx: Tx, open: (Tx) -> Unit) = Card(
+    onClick = { open(tx) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    shape = RoundedCornerShape(18.dp)
+) {
+    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center) { Text(icon(tx.category), fontSize = 20.sp) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(tx.description.ifBlank { tx.category }, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("${types[tx.type]}، ${day(tx.date).format(dateFormat)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(format(tx.amount), fontWeight = FontWeight.Bold,
+            color = when (tx.type) { INCOME -> green; EXPENSE -> red; else -> MaterialTheme.colorScheme.primary })
+    }
+}
+
+/* The month drawn as a path: running net of income minus expenses, read right to left. */
+@Composable
+private fun MonthPath(month: List<Tx>) {
+    var sum = 0L
+    val points = listOf(0L) + month.sortedBy { it.date }
+        .filter { it.type == INCOME || it.type == EXPENSE }
+        .map { sum += if (it.type == INCOME) it.amount else -it.amount; sum }
+    Canvas(Modifier.fillMaxWidth().height(56.dp).padding(6.dp)) {
+        val low = points.min()
+        val range = (points.max() - low).coerceAtLeast(1).toFloat()
+        val step = size.width / (points.size - 1).coerceAtLeast(1)
+        fun y(v: Long) = size.height * (1 - (v - low) / range)
+        val path = Path().apply {
+            moveTo(size.width, y(points.first()))
+            points.drop(1).forEachIndexed { i, v -> lineTo(size.width - step * (i + 1), y(v)) }
+        }
+        drawPath(path, saffron, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round))
+        val endX = if (points.size > 1) 0f else size.width
+        drawCircle(saffron, 6.dp.toPx(), androidx.compose.ui.geometry.Offset(endX, y(points.last())))
+    }
+}
 
 @Composable
-private fun Home(s: State, month: List<Tx>, open: (Tx) -> Unit) = LazyColumn {
+private fun Home(s: State, month: List<Tx>, add: (Int) -> Unit, open: (Tx) -> Unit) = LazyColumn {
     item {
-        Info("الرصيد المتاح", format(Calc.balance(s.txs)))
-        Info("مجموع الادخار", format(Calc.saved(s.txs)))
-        Info("دخل الشهر", format(Calc.total(month, INCOME)))
-        Info("مصروف الشهر", format(Calc.total(month, EXPENSE)))
-        Info("أعلى فئة صرف", Calc.byCategory(month).firstOrNull()?.first ?: "—")
-        Text("آخر العمليات", style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(panel).padding(20.dp)) {
+            Text("الرصيد المتاح", color = Color.White.copy(alpha = .75f))
+            Text(format(Calc.balance(s.txs)), color = Color.White, fontSize = 34.sp,
+                fontWeight = FontWeight.Bold)
+            MonthPath(month)
+            Row {
+                listOf("دخل الشهر" to Calc.total(month, INCOME), "مصروف الشهر" to Calc.total(month, EXPENSE),
+                    "الادخار" to Calc.saved(s.txs)).forEach { (label, value) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(label, color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
+                        Text(format(value), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        Row(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(Triple("إضافة مصروف", EXPENSE, red), Triple("إضافة دخل", INCOME, green)).forEach { (text, type, color) ->
+                Button({ add(type) }, Modifier.weight(1f).height(52.dp), shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White)
+                ) { Text(text, fontWeight = FontWeight.Bold) }
+            }
+        }
+        Calc.byCategory(month).firstOrNull()?.let { Info("أعلى صرف: ${icon(it.first)} ${it.first}", format(it.second)) }
+        Text(if (s.txs.isEmpty()) "ابدأ مسارك: سجّل أول مصروف أو دخل" else "آخر العمليات",
+            Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
     }
     items(s.txs.take(5), key = { it.id }) { TxRow(it, open) }
 }
@@ -145,11 +232,11 @@ private fun Editor(vm: MoneyViewModel, s: State, tx: Tx, close: () -> Unit) {
     val options = s.categories.filter { it.kind == minOf(type, SAVE) }.map { it.name }
     val value = amount.toLongOrNull() ?: 0
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(if (tx.id == 0L) "عملية جديدة" else "تعديل العملية") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+    ModalBottomSheet(onDismissRequest = close,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(if (tx.id == 0L) "عملية جديدة" else "تعديل العملية", style = MaterialTheme.typography.titleLarge)
                 Field(amount, "المبلغ (د.ع)", true) { amount = it.filter(Char::isDigit).take(12) }
                 Chips(types, types[type]) { type = types.indexOf(it); category = "" }
                 Chips(options, category) { category = it }
@@ -165,16 +252,16 @@ private fun Editor(vm: MoneyViewModel, s: State, tx: Tx, close: () -> Unit) {
                 if (tx.id != 0L) TextButton({ if (confirm) { vm.run { delete(tx) }; close() } else confirm = true }) {
                     Text(if (confirm) "اضغط مرة ثانية لتأكيد الحذف" else "حذف")
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = value > 0 && category in options, onClick = {
-                vm.run { save(Tx(tx.id, value, type, category, description.trim(), method, notes.trim(), date)) }
-                close()
-            }) { Text("حفظ") }
-        },
-        dismissButton = { TextButton(close) { Text("إلغاء") } }
-    )
+            Button(
+                enabled = value > 0 && category in options,
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                onClick = {
+                    vm.run { save(Tx(tx.id, value, type, category, description.trim(), method, notes.trim(), date)) }
+                    close()
+                }
+            ) { Text(if (value > 0) "حفظ ${format(value)}" else "حفظ") }
+        }
+    }
 }
 
 @Composable
@@ -218,10 +305,15 @@ private fun Budgets(vm: MoneyViewModel, s: State, month: List<Tx>) {
 }
 
 @Composable
-private fun Bar(label: String, value: Long, max: Long) = Column(Modifier.padding(vertical = 4.dp)) {
-    Text("$label: ${format(value)}")
-    LinearProgressIndicator(progress = { if (max > 0) (value.toFloat() / max).coerceIn(0f, 1f) else 0f },
-        modifier = Modifier.fillMaxWidth())
+private fun Bar(label: String, value: Long, max: Long) = Column(Modifier.padding(vertical = 6.dp)) {
+    val progress by animateFloatAsState(if (max > 0) (value.toFloat() / max).coerceIn(0f, 1f) else 0f, label = "bar")
+    Row {
+        Text(label, Modifier.weight(1f))
+        Text(format(value), fontWeight = FontWeight.SemiBold)
+    }
+    LinearProgressIndicator(progress = { progress },
+        modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+        color = if (label.startsWith("دخل")) green else MaterialTheme.colorScheme.primary)
 }
 
 @Composable
