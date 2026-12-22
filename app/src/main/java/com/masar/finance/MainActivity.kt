@@ -30,9 +30,9 @@ class MainActivity : ComponentActivity() {
                     surfaceContainer = Color(0xFF152624), surfaceContainerHighest = Color(0xFF1B302D),
                     secondaryContainer = Color(0xFF24504A)
                 ) else lightColorScheme(
-                    primary = Color(0xFF0F6B60), background = Color(0xFFF2F6F5), surface = Color(0xFFF2F6F5),
+                    primary = Color(0xFF0C5C4C), background = Color(0xFFF6F7F5), surface = Color(0xFFF6F7F5),
                     surfaceContainer = Color.White, surfaceContainerHighest = Color.White,
-                    secondaryContainer = Color(0xFFCDEBE4)
+                    secondaryContainer = Color(0xFFDCEDE7)
                 )
                 MaterialTheme(colorScheme = colors) {
                     Surface(Modifier.fillMaxSize()) { MasarScreen() }
